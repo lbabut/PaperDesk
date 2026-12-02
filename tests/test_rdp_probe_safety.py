@@ -2,11 +2,30 @@
 import ast
 from pathlib import Path
 import shlex
+import subprocess
+import tempfile
+import time
 import unittest
 
 SOURCE=Path(__file__).with_name('run-rdp-usability.py')
 
 class RdpProbeRecoveryTests(unittest.TestCase):
+    def test_remote_renews_expired_lease_for_actual_shell(self):
+        class LocalSubprocess:
+            @staticmethod
+            def run(command, **kwargs):
+                return subprocess.run(['sh', '-c', command[-1]], **kwargs)
+        module=ast.parse(SOURCE.read_text())
+        functions=[node for node in module.body if isinstance(node,ast.FunctionDef) and node.name == 'remote']
+        with tempfile.TemporaryDirectory() as directory:
+            lease=Path(directory)/'watchdog.lease'
+            lease.write_text('1\n')
+            context=dict(subprocess=LocalSubprocess,ssh=['local'],q=shlex.quote,
+                         remote_base=directory,watchdog_active=True)
+            exec(compile(ast.Module(body=functions,type_ignores=[]),str(SOURCE),'exec'),context)
+            self.assertEqual(context['remote']('printf ok'),b'ok')
+            self.assertLess(abs(time.time()-int(lease.read_text())),5)
+
     def test_remote_refreshes_watchdog_lease_content(self):
         calls=[]
         class Result:
