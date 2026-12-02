@@ -7,6 +7,24 @@ import unittest
 SOURCE=Path(__file__).with_name('run-rdp-usability.py')
 
 class RdpProbeRecoveryTests(unittest.TestCase):
+    def test_remote_refreshes_watchdog_lease_content(self):
+        calls=[]
+        class Result:
+            returncode=0
+            stdout=b'ok'
+        class Subprocess:
+            @staticmethod
+            def run(command, **kwargs):
+                calls.append(command)
+                return Result()
+        module=ast.parse(SOURCE.read_text())
+        functions=[node for node in module.body if isinstance(node,ast.FunctionDef) and node.name == 'remote']
+        context=dict(subprocess=Subprocess,ssh=['ssh'],q=shlex.quote,
+                     remote_base='/private/fixture',watchdog_active=True)
+        exec(compile(ast.Module(body=functions,type_ignores=[]),str(SOURCE),'exec'),context)
+        self.assertEqual(context['remote']('true'),b'ok')
+        self.assertIn('date +%s > /private/fixture/watchdog.lease; true',calls[0][-1])
+
     def test_journal_reads_a_bounded_tail(self):
         source=SOURCE.read_text()
         self.assertIn("_PID='+str(pid)+' -n 300 --no-pager",source)

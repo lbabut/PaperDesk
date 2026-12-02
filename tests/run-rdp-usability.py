@@ -23,7 +23,7 @@ ssh=['ssh','-F','/dev/null','-i',a.key,'-o','UserKnownHostsFile='+a.known_hosts,
 q=shlex.quote
 def remote(cmd,data=None):
  global watchdog_active
- if watchdog_active: cmd='touch '+q(remote_base+'/watchdog.lease')+'; '+cmd
+ if watchdog_active: cmd='date +%s > '+q(remote_base+'/watchdog.lease')+'; '+cmd
  c=subprocess.run(ssh+[cmd],input=data,capture_output=True,timeout=45)
  if c.returncode:raise RuntimeError('Remote operation failed: '+c.stderr.decode(errors='replace').strip())
  return c.stdout
