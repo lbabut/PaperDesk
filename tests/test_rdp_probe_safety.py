@@ -42,7 +42,7 @@ class RdpProbeRecoveryTests(unittest.TestCase):
                      remote_base='/private/fixture',watchdog_active=True)
         exec(compile(ast.Module(body=functions,type_ignores=[]),str(SOURCE),'exec'),context)
         self.assertEqual(context['remote']('true'),b'ok')
-        self.assertIn('date +%s > /private/fixture/watchdog.lease; true',calls[0][-1])
+        self.assertIn('date +%s > /private/fixture/watchdog.lease.new && mv -f /private/fixture/watchdog.lease.new /private/fixture/watchdog.lease && true',calls[0][-1])
 
     def test_journal_reads_a_bounded_tail(self):
         source=SOURCE.read_text()
