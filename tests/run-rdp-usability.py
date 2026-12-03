@@ -317,7 +317,6 @@ except BaseException as error:
  failure=error;report['error']=str(error)
 finally:
  try:
-  disarm_watchdog()
   if stopped:
    remote('systemctl stop xochitl')
    if passed and failure is None and a.deploy:
@@ -341,10 +340,15 @@ finally:
     assert [x.split()[0] for x in installed]==expected,'Installed files differ from tested build'
     report['installed_hashes']=dict(zip(['native','login_rcc','profile_helper','window'],expected))
    assert all(report.get(k) for k in ['restored_xochitl_active','config_restored','profiles_unchanged','test_apps_removed']),'Post-test state verification failed'
+  # Keep the independent recovery armed throughout cleanup: if the local
+  # runner is killed while Xochitl is stopped, the tablet must still recover.
+  disarm_watchdog()
  except BaseException as error:
   report['restore_error']=str(error);failure=error;committed=False
   if stopped:
    report['recovery_errors']=fallback_recovery();report['fallback_recovery_started']=True
+   if not report['recovery_errors']:
+    disarm_watchdog()
  try:
   if old_failure and old_failure not in ('masked','masked-runtime'):remote('systemctl unmask --runtime remarkable-fail.service')
   if old_failure:report['failure_service_restored']=remote('systemctl is-enabled remarkable-fail.service 2>/dev/null || true').decode().strip()==old_failure

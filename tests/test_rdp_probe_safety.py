@@ -10,6 +10,20 @@ import unittest
 SOURCE=Path(__file__).with_name('run-rdp-usability.py')
 
 class RdpProbeRecoveryTests(unittest.TestCase):
+    def test_watchdog_stays_armed_until_restore_checks_pass(self):
+        tree=ast.parse(SOURCE.read_text())
+        main=next(node for node in tree.body if isinstance(node,ast.Try) and node.finalbody)
+        cleanup=main.finalbody[0]
+        self.assertIsInstance(cleanup,ast.Try)
+        first_disarm=next(i for i,node in enumerate(cleanup.body)
+                          if isinstance(node,ast.Expr) and isinstance(node.value,ast.Call)
+                          and getattr(node.value.func,'id',None)=='disarm_watchdog')
+        restored=next(i for i,node in enumerate(cleanup.body)
+                      if isinstance(node,ast.If) and getattr(node.test,'id',None)=='stopped')
+        self.assertGreater(first_disarm,restored)
+        handler=cleanup.handlers[0]
+        self.assertIn("if not report['recovery_errors']",ast.unparse(handler))
+
     def test_remote_renews_expired_lease_for_actual_shell(self):
         class LocalSubprocess:
             @staticmethod
