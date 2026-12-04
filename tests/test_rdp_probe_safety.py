@@ -2,6 +2,7 @@
 import ast
 from pathlib import Path
 import shlex
+import os
 import subprocess
 import tempfile
 import time
@@ -10,6 +11,57 @@ import unittest
 SOURCE=Path(__file__).with_name('run-rdp-usability.py')
 
 class RdpProbeRecoveryTests(unittest.TestCase):
+    def test_watchdog_survives_renewals_then_recovers_only_owned_files(self):
+        calls=[]
+        def capture_remote(command,data=None):
+            calls.append((command,data))
+            return b''
+        module=ast.parse(SOURCE.read_text())
+        functions=[n for n in module.body if isinstance(n,ast.FunctionDef) and n.name == 'arm_watchdog']
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory); base=root/'fixture'; base.mkdir()
+            apps=root/'apps'; apps.mkdir()
+            system=root/'system'; system.mkdir()
+            config=root/'xochitl.conf'
+            main=system/'paperdesk-appload.qml'; window=system/'paperdesk-appload-window.qml'
+            for name in ['xochitl.conf','old-appload.qml','old-window.qml']:
+                (base/name).write_text('backup-'+name)
+            owned=apps/'paperrdp-probe-owned-run'; owned.mkdir()
+            (owned/'probe-run-id').write_text('owned-run')
+            foreign=apps/'paperrdp-engine-probe-owned-run'; foreign.mkdir()
+            (foreign/'probe-run-id').write_text('other-run')
+            context=dict(remote=capture_remote,q=shlex.quote,remote_base=str(base),
+                         token='owned-run',watchdog_active=False)
+            exec(compile(ast.Module(body=functions,type_ignores=[]),str(SOURCE),'exec'),context)
+            context['arm_watchdog']()
+            script=calls[0][1].decode()
+            script=script.replace('/home/root/xovi/exthome/appload',str(apps))
+            script=script.replace('/home/root/xovi/exthome/qt-resource-rebuilder',str(system))
+            script=script.replace('/home/root/.config/remarkable/xochitl.conf',str(config))
+            script=script.replace('systemctl ', 'true ')
+            script=script.replace('-gt 90', '-gt 1').replace('sleep 5','sleep 0.05')
+            lease=base/'watchdog.lease'; lease.write_text(str(int(time.time())))
+            proc=subprocess.Popen(['sh','-c',script],stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+            try:
+                end=time.monotonic()+2.3
+                while time.monotonic()<end:
+                    pending=base/'watchdog.lease.new'; pending.write_text(str(int(time.time())))
+                    os.replace(pending,lease)
+                    self.assertIsNone(proc.poll(),'watchdog recovered during active renewals')
+                    time.sleep(.15)
+                lease.write_text('1')
+                _,stderr=proc.communicate(timeout=4)
+                self.assertEqual(proc.returncode,0,stderr.decode())
+                self.assertFalse(owned.exists())
+                self.assertTrue(foreign.exists())
+                self.assertEqual(config.read_text(),'backup-xochitl.conf')
+                self.assertEqual(main.read_text(),'backup-old-appload.qml')
+                self.assertEqual(window.read_text(),'backup-old-window.qml')
+                self.assertFalse(lease.exists())
+            finally:
+                if proc.poll() is None:
+                    proc.terminate(); proc.communicate(timeout=3)
+
     def test_watchdog_stays_armed_until_restore_checks_pass(self):
         tree=ast.parse(SOURCE.read_text())
         main=next(node for node in tree.body if isinstance(node,ast.Try) and node.finalbody)
